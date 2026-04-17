@@ -36,4 +36,24 @@ Went with `is_active` flag for soft delete. The response pointed out that hard d
 
 ---
 
+## 4. Protobuf Service Design
+
+**Prompt:**
+> I'm defining a gRPC service for a library system. Should I have one LibraryService or split into BookService, MemberService, and BorrowingService? Also, for the Borrowing response — should I include nested Book and Member details or just return IDs and let the client make separate calls?
+
+**What I used:**
+Went with a single `LibraryService` — splitting into three felt like over-engineering for this scope. On nesting: decided to include optional `Book` and `Member` fields in the `Borrowing` message so the client can display borrow records without extra round trips. Server populates them in list/get responses.
+
+---
+
+## 5. Pagination Strategy for List RPCs
+
+**Prompt:**
+> Cursor-based vs offset pagination in gRPC list endpoints — what's the standard approach? My list responses need to support filtering too.
+
+**What I used:**
+Confirmed cursor-based is the better fit. Offset breaks when records are added/deleted between pages. I pass `cursor` (last seen ID) and `page_size` in each list request, and return `next_cursor` in the response. Filters (like member_id, status) are separate fields on the request message, not crammed into the cursor.
+
+---
+
 *Will keep updating this as the project progresses.*

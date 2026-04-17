@@ -42,6 +42,7 @@ pageturn/
     package.json
   docs/
     DESIGN.md           # Schema and API design decisions
+    AI_USAGE.md         # Transparency log for AI-assisted decisions
   docker-compose.yml
   .env.example
   README.md
@@ -57,7 +58,21 @@ Setup script: [backend/scripts/init_db.sql](backend/scripts/init_db.sql)
 
 ## API Documentation
 
-TODO
+The backend exposes a single gRPC `LibraryService` defined in [backend/protos/library.proto](backend/protos/library.proto).
+
+**Books**: `CreateBook`, `UpdateBook`, `GetBook`, `ListBooks`
+**Members**: `CreateMember`, `UpdateMember`, `GetMember`, `ListMembers`
+**Borrowing**: `BorrowBook`, `ReturnBook`, `ListBorrowings`
+
+All list endpoints use cursor-based pagination. Errors use standard gRPC status codes (`NOT_FOUND`, `FAILED_PRECONDITION`, `INVALID_ARGUMENT`, `ALREADY_EXISTS`).
+
+A REST gateway (FastAPI) translates HTTP requests to gRPC calls for the frontend. See [docs/DESIGN.md](docs/DESIGN.md) for the full API design rationale.
+
+### Build Proto Files
+
+```bash
+make proto
+```
 
 ## Running Tests
 
