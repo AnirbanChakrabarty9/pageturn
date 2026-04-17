@@ -33,13 +33,15 @@ pageturn/
     protos/             # Protobuf service definitions
     app/                # Python gRPC server
     tests/              # Backend tests
-    scripts/            # DB migration and seed scripts
+    scripts/            # DB schema and seed scripts
     Dockerfile
     requirements.txt
   frontend/
     src/                # Next.js application
     Dockerfile
     package.json
+  docs/
+    DESIGN.md           # Schema and API design decisions
   docker-compose.yml
   .env.example
   README.md
@@ -47,7 +49,11 @@ pageturn/
 
 ## Database Schema
 
-TODO
+Three core tables: `books`, `members`, and `borrowings`. The schema uses proper foreign keys, check constraints, and partial indexes for common query patterns.
+
+See [docs/DESIGN.md](docs/DESIGN.md) for the full rationale behind schema decisions.
+
+Setup script: [backend/scripts/init_db.sql](backend/scripts/init_db.sql)
 
 ## API Documentation
 
