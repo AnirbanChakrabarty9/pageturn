@@ -42,7 +42,6 @@ pageturn/
     package.json
   docs/
     DESIGN.md           # Schema and API design decisions
-    AI_USAGE.md         # Transparency log for AI-assisted decisions
   docker-compose.yml
   .env.example
   README.md
@@ -66,7 +65,23 @@ The backend exposes a single gRPC `LibraryService` defined in [backend/protos/li
 
 All list endpoints use cursor-based pagination. Errors use standard gRPC status codes (`NOT_FOUND`, `FAILED_PRECONDITION`, `INVALID_ARGUMENT`, `ALREADY_EXISTS`).
 
-A REST gateway (FastAPI) translates HTTP requests to gRPC calls for the frontend. See [docs/DESIGN.md](docs/DESIGN.md) for the full API design rationale.
+A REST gateway (FastAPI) sits in front of the service layer for the Next.js frontend. See [docs/DESIGN.md](docs/DESIGN.md) for the full API design rationale.
+
+### REST Endpoints
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/books` | Create a book |
+| PUT | `/api/books/:id` | Update a book |
+| GET | `/api/books/:id` | Get a book |
+| GET | `/api/books` | List books (supports `search`, `cursor`, `page_size`) |
+| POST | `/api/members` | Create a member |
+| PUT | `/api/members/:id` | Update a member |
+| GET | `/api/members/:id` | Get a member |
+| GET | `/api/members` | List members (supports `search`, `cursor`, `page_size`) |
+| POST | `/api/borrowings` | Borrow a book |
+| POST | `/api/borrowings/return` | Return a book |
+| GET | `/api/borrowings` | List borrowings (supports `member_id`, `book_id`, `status` filters) |
 
 ### Build Proto Files
 
@@ -76,15 +91,22 @@ make proto
 
 ## Running Tests
 
-### Backend
 ```bash
-docker-compose exec backend pytest -v
+# Backend unit tests
+docker-compose exec backend python -m pytest tests/ -v
+
+# With coverage
+docker-compose exec backend python -m pytest tests/ -v --cov=app
 ```
 
-### Frontend
-```bash
-docker-compose exec frontend npm test
-```
+## Services and Ports
+
+| Service | Port | Description |
+|---------|------|-------------|
+| Frontend | 3000 | Next.js web application |
+| REST API | 8000 | FastAPI gateway (used by frontend) |
+| gRPC | 50051 | gRPC server (direct service access) |
+| PostgreSQL | 5432 | Database |
 
 ## Environment Variables
 
