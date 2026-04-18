@@ -19,6 +19,9 @@ RUN python -m grpc_tools.protoc \
     --grpc_python_out=generated \
     protos/library.proto
 
+# Fix grpc generated import: 'import library_pb2' -> 'from generated import library_pb2'
+RUN sed -i 's/^import library_pb2/from generated import library_pb2/' generated/library_pb2_grpc.py
+
 # Expose both gRPC and REST ports
 EXPOSE 50051 8000
 

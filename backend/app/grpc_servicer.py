@@ -30,7 +30,10 @@ logger = logging.getLogger(__name__)
 
 
 def _dt_to_timestamp(dt) -> Timestamp:
-    """Convert a Python datetime to a Protobuf Timestamp."""
+    """Convert a Python datetime to a Protobuf Timestamp.
+
+    Returns an empty timestamp if dt is None.
+    """
     ts = Timestamp()
     if dt:
         ts.FromDatetime(dt)
@@ -64,6 +67,7 @@ def _member_to_proto(member) -> library_pb2.Member:
 
 
 def _borrow_status_to_proto(status_str: str) -> library_pb2.BorrowStatus:
+    """Convert domain borrow status string to proto enum."""
     mapping = {
         DomainBorrowStatus.BORROWED.value: library_pb2.BORROW_STATUS_BORROWED,
         DomainBorrowStatus.RETURNED.value: library_pb2.BORROW_STATUS_RETURNED,
@@ -73,6 +77,7 @@ def _borrow_status_to_proto(status_str: str) -> library_pb2.BorrowStatus:
 
 
 def _proto_status_to_domain(proto_status) -> str:
+    """Convert proto status enum to domain string."""
     mapping = {
         library_pb2.BORROW_STATUS_BORROWED: DomainBorrowStatus.BORROWED.value,
         library_pb2.BORROW_STATUS_RETURNED: DomainBorrowStatus.RETURNED.value,
@@ -82,6 +87,10 @@ def _proto_status_to_domain(proto_status) -> str:
 
 
 def _borrowing_to_proto(borrowing) -> library_pb2.Borrowing:
+    """Convert a borrowing record to proto, including related book and member if available.
+
+    Handles optional returned_at timestamp and nested relationships.
+    """
     proto = library_pb2.Borrowing(
         id=borrowing.id,
         book_id=borrowing.book_id,
@@ -90,8 +99,10 @@ def _borrowing_to_proto(borrowing) -> library_pb2.Borrowing:
         borrowed_at=_dt_to_timestamp(borrowing.borrowed_at),
         due_date=_dt_to_timestamp(borrowing.due_date),
     )
+    # returned_at is optional; only populate if present
     if borrowing.returned_at:
         proto.returned_at.CopyFrom(_dt_to_timestamp(borrowing.returned_at))
+    # Nested objects are optional (may not be eager-loaded by repo)
     if borrowing.book:
         proto.book.CopyFrom(_book_to_proto(borrowing.book))
     if borrowing.member:
@@ -100,7 +111,11 @@ def _borrowing_to_proto(borrowing) -> library_pb2.Borrowing:
 
 
 def _handle_errors(func):
-    """Decorator that maps domain exceptions to gRPC status codes."""
+    """Decorator that maps domain exceptions to gRPC status codes.
+
+    Keeps service exceptions transport-agnostic by translating them here.
+    Logs unexpected errors for debugging.
+    """
 
     def wrapper(self, request, context):
         try:
@@ -122,6 +137,7 @@ def _handle_errors(func):
             context.set_details(str(e))
             return func.__annotations__.get("return", library_pb2.Book)()
         except Exception as e:
+            # Unexpected errors are logged for debugging; client sees a generic message
             logger.exception("Unexpected error in %s", func.__name__)
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details("An internal error occurred.")
@@ -131,7 +147,11 @@ def _handle_errors(func):
 
 
 class LibraryServicer(library_pb2_grpc.LibraryServiceServicer):
-    """gRPC servicer implementation for the Library service."""
+    """gRPC servicer implementation for the Library service.
+
+    Each method wraps a service in a transaction, translates requests to domain objects,
+    calls the service, and converts responses back to proto.
+    """
 
     # ---- Books ----
 
@@ -178,6 +198,7 @@ class LibraryServicer(library_pb2_grpc.LibraryServiceServicer):
                 page_size=request.page_size,
                 search=request.search,
             )
+            # next_cursor is the ID of the last item for keyset pagination
             next_cursor = books[-1].id if books else 0
             return library_pb2.ListBooksResponse(
                 books=[_book_to_proto(b) for b in books],
@@ -226,6 +247,7 @@ class LibraryServicer(library_pb2_grpc.LibraryServiceServicer):
                 page_size=request.page_size,
                 search=request.search,
             )
+            # next_cursor is the ID of the last item for keyset pagination
             next_cursor = members[-1].id if members else 0
             return library_pb2.ListMembersResponse(
                 members=[_member_to_proto(m) for m in members],
@@ -260,8 +282,10 @@ class LibraryServicer(library_pb2_grpc.LibraryServiceServicer):
                 page_size=request.page_size,
                 member_id=request.member_id,
                 book_id=request.book_id,
+                # Convert proto status back to domain string for service layer
                 status=_proto_status_to_domain(request.status),
             )
+            # next_cursor is the ID of the last item for keyset pagination
             next_cursor = borrowings[-1].id if borrowings else 0
             return library_pb2.ListBorrowingsResponse(
                 borrowings=[_borrowing_to_proto(b) for b in borrowings],

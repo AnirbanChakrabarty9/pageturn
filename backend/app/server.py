@@ -19,9 +19,15 @@ logger = logging.getLogger("pageturn")
 
 
 def serve():
+    """Start the gRPC server and block until terminated.
+
+    Uses a thread pool of 10 workers and allows 10 MB messages.
+    """
+    # Thread pool for handling concurrent requests
     server = grpc.server(
         futures.ThreadPoolExecutor(max_workers=10),
         options=[
+            # Allow larger messages for batch operations
             ("grpc.max_receive_message_length", 10 * 1024 * 1024),
         ],
     )
@@ -29,6 +35,7 @@ def serve():
         LibraryServicer(), server
     )
 
+    # Listen on all interfaces
     address = f"[::]:{settings.grpc_port}"
     server.add_insecure_port(address)
     server.start()
@@ -36,9 +43,11 @@ def serve():
     logger.info("PageTurn gRPC server running on %s", address)
 
     try:
+        # Block until KeyboardInterrupt
         server.wait_for_termination()
     except KeyboardInterrupt:
         logger.info("Shutting down...")
+        # Grace period allows in-flight requests to complete
         server.stop(grace=5)
 
 

@@ -8,9 +8,10 @@ service method, and formatting the response.
 import logging
 from datetime import datetime
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, EmailStr
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from app.db import get_session
 from app.services.book_service import BookService
@@ -25,15 +26,44 @@ from app.services.member_service import MemberService
 
 logger = logging.getLogger(__name__)
 
+# FastAPI REST gateway wrapping the service layer
 app = FastAPI(title="PageTurn", version="1.0.0")
 
+# Allow all origins for development (restrict in production)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.get("/api/health")
+def health_check():
+    return {"status": "ok"}
+
+
+# ---- Exception handlers ----
+
+@app.exception_handler(NotFoundError)
+async def not_found_handler(request: Request, exc: NotFoundError):
+    return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+
+@app.exception_handler(AlreadyExistsError)
+async def already_exists_handler(request: Request, exc: AlreadyExistsError):
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+@app.exception_handler(PreconditionFailedError)
+async def precondition_handler(request: Request, exc: PreconditionFailedError):
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+@app.exception_handler(ValidationError)
+async def validation_handler(request: Request, exc: ValidationError):
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
 # ---- Request / Response schemas ----
@@ -110,33 +140,10 @@ class BorrowingResponse(BaseModel):
     member: MemberResponse | None = None
 
 
-# ---- Helper to map domain exceptions to HTTP errors ----
-
-def _handle(func):
-    """Decorator that maps service exceptions to HTTPException."""
-
-    async def wrapper(*args, **kwargs):
-        try:
-            return func(*args, **kwargs)
-        except NotFoundError as e:
-            raise HTTPException(status_code=404, detail=str(e))
-        except AlreadyExistsError as e:
-            raise HTTPException(status_code=409, detail=str(e))
-        except PreconditionFailedError as e:
-            raise HTTPException(status_code=422, detail=str(e))
-        except ValidationError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        except Exception as e:
-            logger.exception("Unexpected error")
-            raise HTTPException(status_code=500, detail="Internal server error.")
-
-    wrapper.__name__ = func.__name__
-    return wrapper
-
-
 # ---- Conversion helpers ----
 
 def _book_response(book) -> BookResponse:
+    """Convert a Book model to the API response schema."""
     return BookResponse(
         id=book.id,
         title=book.title,
@@ -151,6 +158,7 @@ def _book_response(book) -> BookResponse:
 
 
 def _member_response(member) -> MemberResponse:
+    """Convert a Member model to the API response schema."""
     return MemberResponse(
         id=member.id,
         name=member.name,
@@ -163,6 +171,10 @@ def _member_response(member) -> MemberResponse:
 
 
 def _borrowing_response(borrowing) -> BorrowingResponse:
+    """Convert a Borrowing model to the API response schema.
+
+    Includes nested book and member if they were eager-loaded.
+    """
     resp = BorrowingResponse(
         id=borrowing.id,
         book_id=borrowing.book_id,
@@ -172,6 +184,7 @@ def _borrowing_response(borrowing) -> BorrowingResponse:
         due_date=borrowing.due_date,
         returned_at=borrowing.returned_at,
     )
+    # Optionally include related objects if available
     if borrowing.book:
         resp.book = _book_response(borrowing.book)
     if borrowing.member:
@@ -184,8 +197,8 @@ def _borrowing_response(borrowing) -> BorrowingResponse:
 # ============================================================
 
 @app.post("/api/books", response_model=BookResponse, status_code=201)
-@_handle
 def create_book(req: CreateBookRequest):
+    """Create a new book."""
     with get_session() as session:
         svc = BookService(session)
         book = svc.create_book(
@@ -199,8 +212,8 @@ def create_book(req: CreateBookRequest):
 
 
 @app.put("/api/books/{book_id}", response_model=BookResponse)
-@_handle
 def update_book(book_id: int, req: UpdateBookRequest):
+    """Update a book by ID. Partial updates are supported."""
     with get_session() as session:
         svc = BookService(session)
         book = svc.update_book(
@@ -215,8 +228,8 @@ def update_book(book_id: int, req: UpdateBookRequest):
 
 
 @app.get("/api/books/{book_id}", response_model=BookResponse)
-@_handle
 def get_book(book_id: int):
+    """Get a book by ID."""
     with get_session() as session:
         svc = BookService(session)
         book = svc.get_book(book_id)
@@ -224,12 +237,12 @@ def get_book(book_id: int):
 
 
 @app.get("/api/books", response_model=list[BookResponse])
-@_handle
 def list_books(
     cursor: int = Query(0, ge=0),
     page_size: int = Query(20, ge=1, le=100),
     search: str = Query(""),
 ):
+    """List books with cursor-based pagination and optional search."""
     with get_session() as session:
         svc = BookService(session)
         books = svc.list_books(cursor=cursor, page_size=page_size, search=search)
@@ -241,8 +254,8 @@ def list_books(
 # ============================================================
 
 @app.post("/api/members", response_model=MemberResponse, status_code=201)
-@_handle
 def create_member(req: CreateMemberRequest):
+    """Create a new member."""
     with get_session() as session:
         svc = MemberService(session)
         member = svc.create_member(
@@ -252,8 +265,8 @@ def create_member(req: CreateMemberRequest):
 
 
 @app.put("/api/members/{member_id}", response_model=MemberResponse)
-@_handle
 def update_member(member_id: int, req: UpdateMemberRequest):
+    """Update a member by ID. Partial updates are supported."""
     with get_session() as session:
         svc = MemberService(session)
         member = svc.update_member(
@@ -267,8 +280,8 @@ def update_member(member_id: int, req: UpdateMemberRequest):
 
 
 @app.get("/api/members/{member_id}", response_model=MemberResponse)
-@_handle
 def get_member(member_id: int):
+    """Get a member by ID."""
     with get_session() as session:
         svc = MemberService(session)
         member = svc.get_member(member_id)
@@ -276,12 +289,12 @@ def get_member(member_id: int):
 
 
 @app.get("/api/members", response_model=list[MemberResponse])
-@_handle
 def list_members(
     cursor: int = Query(0, ge=0),
     page_size: int = Query(20, ge=1, le=100),
     search: str = Query(""),
 ):
+    """List members with cursor-based pagination and optional search."""
     with get_session() as session:
         svc = MemberService(session)
         members = svc.list_members(
@@ -295,8 +308,8 @@ def list_members(
 # ============================================================
 
 @app.post("/api/borrowings", response_model=BorrowingResponse, status_code=201)
-@_handle
 def borrow_book(req: BorrowBookRequest):
+    """Create a borrowing record (check out a book)."""
     with get_session() as session:
         svc = BorrowingService(session)
         borrowing = svc.borrow_book(
@@ -306,8 +319,8 @@ def borrow_book(req: BorrowBookRequest):
 
 
 @app.post("/api/borrowings/return", response_model=BorrowingResponse)
-@_handle
 def return_book(req: ReturnBookRequest):
+    """Mark a borrowing as returned and restore inventory."""
     with get_session() as session:
         svc = BorrowingService(session)
         borrowing = svc.return_book(req.borrowing_id)
@@ -315,7 +328,6 @@ def return_book(req: ReturnBookRequest):
 
 
 @app.get("/api/borrowings", response_model=list[BorrowingResponse])
-@_handle
 def list_borrowings(
     cursor: int = Query(0, ge=0),
     page_size: int = Query(20, ge=1, le=100),
@@ -323,6 +335,7 @@ def list_borrowings(
     book_id: int = Query(0, ge=0),
     status: str = Query(""),
 ):
+    """List borrowings with optional filtering and cursor pagination."""
     with get_session() as session:
         svc = BorrowingService(session)
         borrowings = svc.list_borrowings(

@@ -5,6 +5,8 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.config import settings
 
+# Pool settings: 10 persistent connections, up to 20 overflow (total 30 max).
+# pool_pre_ping helps detect stale connections early.
 engine = create_engine(
     settings.database_url,
     pool_size=10,
@@ -12,6 +14,7 @@ engine = create_engine(
     pool_pre_ping=True,
 )
 
+# Manual commit/flush gives us explicit control over transaction boundaries.
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
 

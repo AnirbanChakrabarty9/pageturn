@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, Borrowing, Book, Member } from "@/lib/api";
+import ".././globals.css";
 
 function StatusBadge({ status }: { status: string }) {
   const cls = status === "RETURNED" ? "badge-returned"

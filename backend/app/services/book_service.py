@@ -23,14 +23,20 @@ class BookService:
         publisher: str = "",
         total_copies: int = 0,
     ) -> Book:
+        """Create a new book with validation.
+
+        Title and author are required; total_copies defaults to 1.
+        ISBN must be unique if provided.
+        """
         if not title or not title.strip():
             raise ValidationError("Title is required.")
         if not author or not author.strip():
             raise ValidationError("Author is required.")
 
+        # Default to 1 copy if not specified or invalid
         copies = total_copies if total_copies > 0 else 1
 
-        # Check for duplicate ISBN if provided
+        # ISBN must be unique if provided
         if isbn and isbn.strip():
             existing = self.repo.get_by_isbn(isbn.strip())
             if existing:
@@ -55,6 +61,11 @@ class BookService:
         publisher: str = "",
         total_copies: int = 0,
     ) -> Book:
+        """Update a book with optional fields.
+
+        ISBN uniqueness is enforced even during updates (can't reassign to another book).
+        total_copies can't be reduced below the number of currently borrowed copies.
+        """
         book = self.repo.get_by_id(book_id)
         if not book:
             raise NotFoundError(f"Book with id {book_id} not found.")
@@ -67,7 +78,7 @@ class BookService:
                     f"ISBN '{isbn}' is already assigned to another book (id={existing.id})."
                 )
 
-        # Build update fields — only update what was actually provided
+        # Only update non-empty fields (partial updates)
         fields = {}
         if title and title.strip():
             fields["title"] = title.strip()
@@ -78,7 +89,7 @@ class BookService:
         if publisher and publisher.strip():
             fields["publisher"] = publisher.strip()
         if total_copies > 0:
-            # Ensure we don't set total below currently borrowed count
+            # Can't reduce total_copies if copies are currently borrowed
             currently_borrowed = book.total_copies - book.available_copies
             if total_copies < currently_borrowed:
                 raise ValidationError(
@@ -86,6 +97,7 @@ class BookService:
                     f"{currently_borrowed} copies are currently borrowed."
                 )
             fields["total_copies"] = total_copies
+            # Adjust available to reflect the new total
             fields["available_copies"] = total_copies - currently_borrowed
 
         return self.repo.update(book, **fields)
@@ -99,6 +111,8 @@ class BookService:
     def list_books(
         self, cursor: int = 0, page_size: int = 20, search: str = ""
     ) -> list[Book]:
+        """List books with page size capped at 100 for performance."""
+        # Cap page size to prevent huge query results
         size = min(page_size, 100) if page_size > 0 else 20
         return self.repo.list_books(
             cursor=cursor,

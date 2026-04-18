@@ -50,6 +50,8 @@ CREATE TABLE borrowings (
     borrowed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     due_date    TIMESTAMPTZ NOT NULL DEFAULT (now() + INTERVAL '14 days'),
     returned_at TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT return_after_borrow CHECK (
         returned_at IS NULL OR returned_at >= borrowed_at

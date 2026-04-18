@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, Member } from "@/lib/api";
+import ".././globals.css";
 
 export default function MembersPage() {
   const [members, setMembers] = useState<Member[]>([]);

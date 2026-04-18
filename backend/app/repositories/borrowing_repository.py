@@ -18,6 +18,10 @@ class BorrowingRepository:
         return borrowing
 
     def get_by_id(self, borrowing_id: int) -> Borrowing | None:
+        """Fetch a borrowing record with eager-loaded relationships.
+
+        Joinedload prevents N+1 queries when accessing book and member.
+        """
         return (
             self.session.query(Borrowing)
             .options(joinedload(Borrowing.book), joinedload(Borrowing.member))
@@ -51,14 +55,20 @@ class BorrowingRepository:
         book_id: int | None = None,
         status: str | None = None,
     ) -> list[Borrowing]:
+        """List borrowings with filtering and cursor-based pagination.
+
+        Always eager-loads book and member to avoid N+1 queries.
+        """
         query = (
             self.session.query(Borrowing)
             .options(joinedload(Borrowing.book), joinedload(Borrowing.member))
         )
 
+        # Keyset pagination
         if cursor > 0:
             query = query.filter(Borrowing.id > cursor)
 
+        # Optional filters
         if member_id:
             query = query.filter(Borrowing.member_id == member_id)
 

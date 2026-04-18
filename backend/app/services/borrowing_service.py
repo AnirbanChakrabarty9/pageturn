@@ -10,12 +10,16 @@ from app.services.exceptions import (
     ValidationError,
 )
 
-# Maximum books a single member can have checked out at once.
+# Business rule: prevents members from hoarding books
 MAX_ACTIVE_BORROWS_PER_MEMBER = 5
 
 
 class BorrowingService:
-    """Business logic for borrowing and returning books."""
+    """Business logic for borrowing and returning books.
+
+    Handles all the validation: member status, availability checks, limits,
+    and inventory updates. Orchestrates the transaction across multiple repos.
+    """
 
     def __init__(self, session: Session):
         self.borrowing_repo = BorrowingRepository(session)
@@ -23,6 +27,11 @@ class BorrowingService:
         self.member_repo = MemberRepository(session)
 
     def borrow_book(self, book_id: int, member_id: int) -> Borrowing:
+        """Create a borrowing record with comprehensive validation.
+
+        Checks: book exists, member exists and is active, no duplicate active borrow,
+        member hasn't exceeded limit, copies available. Updates inventory on success.
+        """
         if not book_id or not member_id:
             raise ValidationError("Both book_id and member_id are required.")
 
@@ -31,7 +40,7 @@ class BorrowingService:
         if not book:
             raise NotFoundError(f"Book with id {book_id} not found.")
 
-        # Verify the member exists and is active
+        # Verify the member exists and is active (soft-deleted members can't borrow)
         member = self.member_repo.get_by_id(member_id)
         if not member:
             raise NotFoundError(f"Member with id {member_id} not found.")
@@ -41,14 +50,14 @@ class BorrowingService:
                 f"and cannot borrow books."
             )
 
-        # Check if the member already has this book
+        # Prevent duplicate active borrows of the same book
         existing = self.borrowing_repo.find_active_borrow(book_id, member_id)
         if existing:
             raise PreconditionFailedError(
                 f"Member already has this book checked out (borrowing id={existing.id})."
             )
 
-        # Check member hasn't exceeded borrow limit
+        # Enforce per-member borrow limit
         active_count = self.borrowing_repo.count_active_borrows(member_id)
         if active_count >= MAX_ACTIVE_BORROWS_PER_MEMBER:
             raise PreconditionFailedError(
@@ -62,16 +71,20 @@ class BorrowingService:
                 f"No copies of '{book.title}' are currently available."
             )
 
-        # Everything checks out — create the borrowing and decrement stock
+        # All checks passed — create the borrowing and decrement stock atomically
         self.book_repo.decrement_available(book)
         borrowing = self.borrowing_repo.create(book_id, member_id)
 
-        # Attach the related objects for the response
+        # Attach the related objects for the response (populated by joinedload in repo)
         borrowing.book = book
         borrowing.member = member
         return borrowing
 
     def return_book(self, borrowing_id: int) -> Borrowing:
+        """Mark a borrowing as returned and free up inventory.
+
+        Prevents double-returns. Updates inventory atomically with borrowing status.
+        """
         if not borrowing_id:
             raise ValidationError("borrowing_id is required.")
 
@@ -79,13 +92,14 @@ class BorrowingService:
         if not borrowing:
             raise NotFoundError(f"Borrowing record with id {borrowing_id} not found.")
 
+        # Prevent idempotent returns (can't return twice)
         if borrowing.status == BorrowStatus.RETURNED.value:
             raise PreconditionFailedError(
                 f"This book has already been returned "
                 f"(returned at {borrowing.returned_at})."
             )
 
-        # Mark as returned and increment book availability
+        # Mark as returned and restore a copy to inventory atomically
         self.borrowing_repo.mark_returned(borrowing)
         self.book_repo.increment_available(borrowing.book)
         return borrowing
@@ -98,6 +112,12 @@ class BorrowingService:
         book_id: int | None = None,
         status: str = "",
     ) -> list[Borrowing]:
+        """List borrowings with optional filters.
+
+        Status is validated against the BorrowStatus enum.
+        Page size is capped at 100 for performance.
+        """
+        # Cap page size to prevent huge query results
         size = min(page_size, 100) if page_size > 0 else 20
 
         # Validate status filter if provided

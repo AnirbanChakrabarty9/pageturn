@@ -1,4 +1,5 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// Browser calls go directly to the backend via exposed port.
+const API_BASE = "http://localhost:8000";
 
 export interface Book {
   id: number;
@@ -42,7 +43,14 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail || `Request failed: ${res.status}`);
+    // FastAPI returns detail as string or array of validation error objects
+    let message = `Request failed: ${res.status}`;
+    if (typeof body.detail === "string") {
+      message = body.detail;
+    } else if (Array.isArray(body.detail)) {
+      message = body.detail.map((e: any) => e.msg || JSON.stringify(e)).join("; ");
+    }
+    throw new Error(message);
   }
 
   return res.json();

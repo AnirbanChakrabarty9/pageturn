@@ -12,6 +12,7 @@ class MemberRepository:
 
     def create(self, name: str, email: str,
                phone: str | None = None) -> Member:
+        """Create a new member. Flush to get the auto-generated ID without committing."""
         member = Member(
             name=name,
             email=email,
@@ -32,6 +33,7 @@ class MemberRepository:
         )
 
     def update(self, member: Member, **fields) -> Member:
+        """Update only provided fields; skip None values and invalid attributes."""
         for key, value in fields.items():
             if hasattr(member, key) and value is not None:
                 setattr(member, key, value)
@@ -40,11 +42,17 @@ class MemberRepository:
 
     def list_members(self, cursor: int = 0, page_size: int = 20,
                      search: str | None = None) -> list[Member]:
+        """List members with cursor-based pagination and optional search.
+
+        Cursor is the ID of the last item from the previous page.
+        """
         query = self.session.query(Member)
 
+        # Keyset pagination: fetch the next set of IDs after cursor
         if cursor > 0:
             query = query.filter(Member.id > cursor)
 
+        # Case-insensitive search on name and email
         if search:
             pattern = f"%{search}%"
             query = query.filter(

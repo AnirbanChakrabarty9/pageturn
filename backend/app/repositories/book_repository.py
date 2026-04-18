@@ -12,16 +12,18 @@ class BookRepository:
 
     def create(self, title: str, author: str, isbn: str | None = None,
                publisher: str | None = None, total_copies: int = 1) -> Book:
+        """Create a new book. Flush to get the auto-generated ID without committing."""
         book = Book(
             title=title,
             author=author,
-            isbn=isbn or None,  # convert empty string to None
+            # Normalize empty strings to NULL for optional fields
+            isbn=isbn or None,
             publisher=publisher or None,
             total_copies=total_copies,
             available_copies=total_copies,
         )
         self.session.add(book)
-        self.session.flush()  # get the id without committing
+        self.session.flush()  # Populate the ID without committing the transaction
         return book
 
     def get_by_id(self, book_id: int) -> Book | None:
@@ -31,6 +33,7 @@ class BookRepository:
         return self.session.query(Book).filter(Book.isbn == isbn).first()
 
     def update(self, book: Book, **fields) -> Book:
+        """Update only provided fields; skip None values and invalid attributes."""
         for key, value in fields.items():
             if hasattr(book, key) and value is not None:
                 setattr(book, key, value)
@@ -39,11 +42,17 @@ class BookRepository:
 
     def list_books(self, cursor: int = 0, page_size: int = 20,
                    search: str | None = None) -> list[Book]:
+        """List books with cursor-based pagination and optional full-text search.
+
+        Cursor is the ID of the last item from the previous page.
+        """
         query = self.session.query(Book)
 
+        # Keyset pagination: fetch the next set of IDs after cursor
         if cursor > 0:
             query = query.filter(Book.id > cursor)
 
+        # Case-insensitive search on title and author
         if search:
             pattern = f"%{search}%"
             query = query.filter(
